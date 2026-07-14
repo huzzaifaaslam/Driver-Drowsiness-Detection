@@ -1,0 +1,16 @@
+{
+  "name": "drowsiness-detector-web",
+  "version": "1.0.0",
+  "description": "Web-based Drowsiness Detection Dashboard",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "share": "node share.js"
+  },
+  "dependencies": {
+    "express": "^4.19.2"
+  },
+  "devDependencies": {
+    "localtunnel": "^2.0.2"
+  }
+}

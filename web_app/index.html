@@ -1,0 +1,1286 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>GuardDrive AI — Real-Time Drowsy Driving Detection</title>
+  <meta name="description" content="Real-time drowsy driving detection using AI face landmark analysis in the browser.">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=Outfit:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+
+  <style>
+    /* ============================================================
+       DESIGN TOKENS
+    ============================================================ */
+    :root {
+      --font-display: 'Outfit', system-ui, sans-serif;
+      --font-body: 'Inter', system-ui, sans-serif;
+
+      --bg-app:    hsl(228, 28%, 7%);
+      --bg-card:   hsla(228, 22%, 13%, 0.85);
+      --bg-card2:  hsla(228, 22%, 10%, 0.9);
+      --border:    hsla(228, 20%, 28%, 0.45);
+      --border-glow: hsla(265, 85%, 65%, 0.35);
+
+      --primary:       hsl(265, 85%, 65%);
+      --primary-dark:  hsl(265, 80%, 50%);
+      --primary-glow:  hsla(265, 85%, 65%, 0.3);
+
+      --success:       hsl(142, 75%, 48%);
+      --success-glow:  hsla(142, 75%, 48%, 0.25);
+
+      --warning:       hsl(38, 92%, 56%);
+      --warning-glow:  hsla(38, 92%, 56%, 0.25);
+
+      --danger:        hsl(4, 86%, 58%);
+      --danger-glow:   hsla(4, 86%, 58%, 0.4);
+
+      --text:          hsl(220, 15%, 95%);
+      --text-muted:    hsl(228, 15%, 58%);
+      --text-dim:      hsl(228, 12%, 40%);
+
+      --radius-sm:  8px;
+      --radius-md:  14px;
+      --radius-lg:  20px;
+      --shadow:     0 8px 32px -8px rgba(0,0,0,0.55);
+      --transition: all 0.28s cubic-bezier(0.4,0,0.2,1);
+    }
+
+    /* ============================================================
+       RESET & BASE
+    ============================================================ */
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    html { scroll-behavior: smooth; }
+
+    body {
+      background-color: var(--bg-app);
+      background-image:
+        radial-gradient(ellipse 70% 50% at 15% 0%, hsla(265, 80%, 28%, 0.18) 0, transparent 60%),
+        radial-gradient(ellipse 60% 40% at 85% 90%, hsla(210, 80%, 22%, 0.14) 0, transparent 55%),
+        radial-gradient(ellipse 40% 30% at 50% 50%, hsla(228, 40%, 12%, 0.5) 0, transparent 70%);
+      color: var(--text);
+      font-family: var(--font-body);
+      line-height: 1.55;
+      min-height: 100vh;
+      overflow-x: hidden;
+    }
+
+    /* ============================================================
+       HEADER
+    ============================================================ */
+    .app-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 1.1rem 2rem;
+      border-bottom: 1px solid var(--border);
+      background: hsla(228, 28%, 7%, 0.85);
+      backdrop-filter: blur(20px);
+      position: sticky;
+      top: 0;
+      z-index: 100;
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 0.75rem;
+    }
+
+    .brand-icon {
+      width: 38px;
+      height: 38px;
+      background: linear-gradient(135deg, var(--primary), var(--primary-dark));
+      border-radius: 10px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 1.2rem;
+      box-shadow: 0 4px 14px var(--primary-glow);
+    }
+
+    .brand-text h1 {
+      font-family: var(--font-display);
+      font-size: 1.35rem;
+      font-weight: 800;
+      background: linear-gradient(120deg, #fff 30%, var(--primary) 100%);
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+      line-height: 1.1;
+    }
+
+    .brand-text p {
+      font-size: 0.72rem;
+      color: var(--text-muted);
+      font-weight: 500;
+      letter-spacing: 0.02em;
+    }
+
+    .header-status {
+      display: flex;
+      align-items: center;
+      gap: 0.6rem;
+      background: var(--bg-card2);
+      border: 1px solid var(--border);
+      border-radius: 999px;
+      padding: 0.4rem 1rem;
+      font-size: 0.8rem;
+      font-weight: 600;
+      color: var(--text-muted);
+      transition: var(--transition);
+    }
+
+    .header-status .dot {
+      width: 8px; height: 8px;
+      border-radius: 50%;
+      background: var(--text-dim);
+      transition: var(--transition);
+    }
+    .header-status.monitoring .dot { background: var(--success); box-shadow: 0 0 6px var(--success); animation: blink 1.5s infinite; }
+    .header-status.monitoring { color: var(--success); border-color: hsla(142,75%,48%,0.3); }
+    .header-status.drowsy .dot { background: var(--danger); box-shadow: 0 0 8px var(--danger); }
+    .header-status.drowsy { color: var(--danger); border-color: hsla(4,86%,58%,0.4); }
+
+    /* ============================================================
+       MAIN LAYOUT
+    ============================================================ */
+    .main {
+      max-width: 1300px;
+      margin: 0 auto;
+      padding: 1.75rem 1.5rem 3rem;
+      display: grid;
+      grid-template-columns: 1.35fr 1fr;
+      grid-template-rows: auto auto;
+      gap: 1.4rem;
+    }
+
+    @media (max-width: 960px) {
+      .main { grid-template-columns: 1fr; }
+      .app-header { padding: 0.9rem 1.2rem; }
+    }
+
+    /* ============================================================
+       CARDS
+    ============================================================ */
+    .card {
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-lg);
+      backdrop-filter: blur(20px);
+      -webkit-backdrop-filter: blur(20px);
+      box-shadow: var(--shadow);
+      padding: 1.4rem;
+      transition: var(--transition);
+    }
+
+    .card:hover {
+      border-color: var(--border-glow);
+      box-shadow: var(--shadow), 0 0 0 1px hsla(265,85%,65%,0.06);
+    }
+
+    .card-title {
+      font-family: var(--font-display);
+      font-size: 1rem;
+      font-weight: 700;
+      display: flex;
+      align-items: center;
+      gap: 0.5rem;
+      margin-bottom: 1.1rem;
+      color: var(--text);
+    }
+
+    .card-title .icon {
+      font-size: 1.1rem;
+    }
+
+    /* ============================================================
+       CAMERA CARD
+    ============================================================ */
+    .camera-card {
+      grid-row: span 2;
+    }
+
+    .cam-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 0.9rem;
+    }
+
+    .fps-badge {
+      font-family: monospace;
+      font-size: 0.75rem;
+      background: rgba(0,0,0,0.45);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 0.2rem 0.55rem;
+      color: var(--text-muted);
+    }
+
+    .video-wrap {
+      position: relative;
+      width: 100%;
+      aspect-ratio: 4/3;
+      border-radius: var(--radius-md);
+      overflow: hidden;
+      background: hsl(228, 25%, 5%);
+      border: 1px solid rgba(255,255,255,0.04);
+    }
+
+    #webcam {
+      width: 100%; height: 100%;
+      object-fit: cover;
+      transform: scaleX(-1);
+      display: block;
+    }
+
+    #overlay {
+      position: absolute;
+      inset: 0;
+      width: 100%; height: 100%;
+      pointer-events: none;
+      transform: scaleX(-1);
+    }
+
+    .cam-placeholder {
+      position: absolute;
+      inset: 0;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 1rem;
+      background: hsl(228, 25%, 5%);
+      color: var(--text-muted);
+      text-align: center;
+      padding: 2rem;
+      z-index: 5;
+      transition: var(--transition);
+    }
+
+    .cam-placeholder .big-icon {
+      font-size: 3.5rem;
+      animation: float 3.5s ease-in-out infinite;
+      filter: drop-shadow(0 0 16px var(--primary-glow));
+    }
+
+    .cam-placeholder h3 {
+      font-family: var(--font-display);
+      font-size: 1.15rem;
+      font-weight: 700;
+      color: var(--text);
+    }
+
+    .cam-placeholder p {
+      font-size: 0.85rem;
+      max-width: 260px;
+      line-height: 1.6;
+    }
+
+    /* Loading overlay */
+    .loading-overlay {
+      position: absolute;
+      inset: 0;
+      background: hsla(228,28%,7%,0.85);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 1rem;
+      z-index: 10;
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.3s ease;
+      border-radius: var(--radius-md);
+    }
+
+    .loading-overlay.visible { opacity: 1; pointer-events: all; }
+
+    .spinner {
+      width: 42px; height: 42px;
+      border: 3px solid var(--border);
+      border-top-color: var(--primary);
+      border-radius: 50%;
+      animation: spin 0.8s linear infinite;
+    }
+
+    .loading-overlay p {
+      font-size: 0.85rem;
+      color: var(--text-muted);
+      font-weight: 500;
+    }
+
+    /* Alert banner inside video */
+    .alert-banner {
+      position: absolute;
+      top: 12px; left: 50%; transform: translateX(-50%);
+      background: hsla(4,86%,30%,0.9);
+      border: 1px solid var(--danger);
+      border-radius: 999px;
+      padding: 0.4rem 1.1rem;
+      font-size: 0.8rem;
+      font-weight: 700;
+      letter-spacing: 0.08em;
+      color: #fff;
+      z-index: 8;
+      display: none;
+      white-space: nowrap;
+      box-shadow: 0 0 20px var(--danger-glow);
+      animation: pulse-banner 0.6s ease-in-out infinite alternate;
+    }
+
+    .alert-banner.visible { display: block; }
+
+    .cam-controls {
+      display: flex;
+      gap: 0.75rem;
+      margin-top: 1rem;
+    }
+
+    /* ============================================================
+       STATUS CARD
+    ============================================================ */
+    .status-card {
+      padding: 1.3rem 1.6rem;
+    }
+
+    .status-display {
+      display: flex;
+      align-items: center;
+      gap: 1.1rem;
+    }
+
+    .status-orb {
+      width: 54px; height: 54px;
+      border-radius: 50%;
+      background: hsla(228,22%,18%,1);
+      border: 2px solid var(--border);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 1.6rem;
+      flex-shrink: 0;
+      transition: var(--transition);
+    }
+
+    .status-orb.monitoring {
+      background: hsla(142,75%,48%,0.12);
+      border-color: var(--success);
+      box-shadow: 0 0 18px var(--success-glow);
+    }
+
+    .status-orb.drowsy {
+      background: hsla(4,86%,58%,0.15);
+      border-color: var(--danger);
+      box-shadow: 0 0 22px var(--danger-glow);
+      animation: shake 0.4s infinite;
+    }
+
+    .status-text .label {
+      font-size: 0.68rem;
+      font-weight: 700;
+      letter-spacing: 0.12em;
+      text-transform: uppercase;
+      color: var(--text-dim);
+      margin-bottom: 0.15rem;
+    }
+
+    .status-text .value {
+      font-family: var(--font-display);
+      font-size: 1.6rem;
+      font-weight: 800;
+      color: var(--text);
+      line-height: 1.1;
+      transition: var(--transition);
+    }
+
+    .status-text .value.ok    { color: var(--success); }
+    .status-text .value.warn  { color: var(--warning); }
+    .status-text .value.alert { color: var(--danger); text-shadow: 0 0 12px var(--danger-glow); }
+
+    /* ============================================================
+       TELEMETRY CARD
+    ============================================================ */
+    .telemetry-grid {
+      display: grid;
+      grid-template-columns: auto 1fr;
+      gap: 1.2rem;
+      align-items: center;
+    }
+
+    /* Circular gauge */
+    .gauge-wrap { position: relative; width: 96px; height: 96px; }
+
+    .gauge-svg { width: 100%; height: 100%; transform: rotate(-90deg); }
+
+    .gauge-track { fill: none; stroke: hsl(228,20%,18%); stroke-width: 9; }
+
+    .gauge-fill {
+      fill: none;
+      stroke: var(--primary);
+      stroke-width: 9;
+      stroke-linecap: round;
+      stroke-dasharray: 251.2;
+      stroke-dashoffset: 251.2;
+      transition: stroke-dashoffset 0.1s ease-out, stroke 0.3s ease;
+    }
+
+    .gauge-center {
+      position: absolute; inset: 0;
+      display: flex; flex-direction: column;
+      align-items: center; justify-content: center;
+    }
+
+    .gauge-val {
+      font-family: var(--font-display);
+      font-size: 1.3rem;
+      font-weight: 800;
+      line-height: 1;
+    }
+
+    .gauge-lbl {
+      font-size: 0.6rem;
+      font-weight: 700;
+      letter-spacing: 0.08em;
+      color: var(--text-muted);
+      text-transform: uppercase;
+    }
+
+    /* EAR Timeline */
+    .chart-wrap {
+      display: flex;
+      flex-direction: column;
+      gap: 0.3rem;
+    }
+
+    .chart-lbl {
+      font-size: 0.7rem;
+      font-weight: 600;
+      color: var(--text-dim);
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+    }
+
+    #ear-chart {
+      width: 100%;
+      height: 72px;
+      border-radius: var(--radius-sm);
+      background: rgba(0,0,0,0.25);
+      border: 1px solid rgba(255,255,255,0.04);
+      display: block;
+    }
+
+    /* ============================================================
+       SETTINGS CARD
+    ============================================================ */
+    .settings-list {
+      display: flex;
+      flex-direction: column;
+      gap: 1.1rem;
+    }
+
+    .setting {
+      display: flex;
+      flex-direction: column;
+      gap: 0.35rem;
+    }
+
+    .setting-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+
+    .setting label {
+      font-size: 0.85rem;
+      font-weight: 600;
+      color: var(--text);
+    }
+
+    .setting .val-badge {
+      font-family: monospace;
+      font-size: 0.78rem;
+      padding: 0.15rem 0.45rem;
+      background: rgba(0,0,0,0.35);
+      border: 1px solid var(--border);
+      border-radius: 5px;
+      color: var(--primary);
+    }
+
+    .setting p {
+      font-size: 0.72rem;
+      color: var(--text-dim);
+      line-height: 1.5;
+    }
+
+    /* Range sliders */
+    input[type="range"] {
+      -webkit-appearance: none;
+      width: 100%;
+      height: 5px;
+      background: hsl(228,20%,18%);
+      border-radius: 999px;
+      outline: none;
+      cursor: pointer;
+    }
+
+    input[type="range"]::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      width: 15px; height: 15px;
+      border-radius: 50%;
+      background: var(--primary);
+      box-shadow: 0 0 6px var(--primary-glow);
+      cursor: pointer;
+      transition: transform 0.1s ease;
+    }
+
+    input[type="range"]::-webkit-slider-thumb:hover { transform: scale(1.25); }
+
+    select {
+      width: 100%;
+      padding: 0.5rem 0.75rem;
+      background: hsl(228,22%,10%);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      font-family: var(--font-body);
+      font-size: 0.85rem;
+      outline: none;
+      cursor: pointer;
+      transition: var(--transition);
+    }
+
+    select:focus { border-color: var(--primary); }
+
+    .divider {
+      height: 1px;
+      background: var(--border);
+      border: none;
+      margin: 0.2rem 0;
+    }
+
+    /* ============================================================
+       BUTTONS
+    ============================================================ */
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 0.5rem;
+      padding: 0.65rem 1.3rem;
+      font-family: var(--font-display);
+      font-size: 0.88rem;
+      font-weight: 700;
+      border-radius: var(--radius-sm);
+      border: none;
+      cursor: pointer;
+      transition: var(--transition);
+      text-decoration: none;
+      white-space: nowrap;
+      flex-shrink: 0;
+    }
+
+    .btn:disabled { opacity: 0.4; cursor: not-allowed; pointer-events: none; }
+
+    .btn-primary {
+      background: linear-gradient(135deg, var(--primary) 0%, var(--primary-dark) 100%);
+      color: #fff;
+      box-shadow: 0 4px 16px var(--primary-glow);
+    }
+
+    .btn-primary:hover:not(:disabled) {
+      transform: translateY(-2px);
+      box-shadow: 0 6px 22px hsla(265,85%,65%,0.5);
+    }
+
+    .btn-primary:active { transform: translateY(0); }
+
+    .btn-ghost {
+      background: rgba(255,255,255,0.05);
+      color: var(--text-muted);
+      border: 1px solid var(--border);
+    }
+
+    .btn-ghost:hover:not(:disabled) {
+      background: rgba(255,255,255,0.09);
+      color: var(--text);
+      border-color: rgba(255,255,255,0.15);
+    }
+
+    .btn-danger {
+      background: linear-gradient(135deg, hsla(4,86%,45%,1), hsla(4,86%,35%,1));
+      color: #fff;
+      box-shadow: 0 4px 16px var(--danger-glow);
+    }
+
+    .btn-danger:hover { transform: translateY(-2px); }
+
+    .btn-outline {
+      background: transparent;
+      color: var(--text-muted);
+      border: 1px solid var(--border);
+    }
+
+    .btn-outline:hover:not(:disabled) {
+      background: rgba(255,255,255,0.04);
+      border-color: var(--primary);
+      color: var(--primary);
+    }
+
+    /* ============================================================
+       FOOTER
+    ============================================================ */
+    footer {
+      text-align: center;
+      padding: 1.5rem;
+      color: var(--text-dim);
+      font-size: 0.75rem;
+      border-top: 1px solid var(--border);
+    }
+
+    /* ============================================================
+       ANIMATIONS
+    ============================================================ */
+    @keyframes blink {
+      0%,100% { opacity: 1; }
+      50% { opacity: 0.3; }
+    }
+
+    @keyframes float {
+      0%,100% { transform: translateY(0); }
+      50% { transform: translateY(-10px); }
+    }
+
+    @keyframes spin {
+      to { transform: rotate(360deg); }
+    }
+
+    @keyframes shake {
+      0%,100% { transform: translate(0,0); }
+      15% { transform: translate(-2px,-1px); }
+      30% { transform: translate(2px,1px); }
+      45% { transform: translate(-1px,2px); }
+      60% { transform: translate(2px,-1px); }
+      75% { transform: translate(-2px,1px); }
+    }
+
+    @keyframes pulse-banner {
+      from { opacity: 0.85; }
+      to { opacity: 1; box-shadow: 0 0 28px var(--danger-glow); }
+    }
+
+    @keyframes warning-glow {
+      0%,100% { box-shadow: var(--shadow); }
+      50% { box-shadow: var(--shadow), 0 0 30px var(--danger-glow); }
+    }
+
+    /* drowsy state on card */
+    .card.drowsy-state {
+      border-color: hsla(4,86%,58%,0.5);
+      animation: warning-glow 0.5s ease-in-out infinite;
+    }
+
+    /* no-face subtle indicator */
+    .no-face-badge {
+      position: absolute;
+      bottom: 12px; left: 12px;
+      background: hsla(38,92%,20%,0.85);
+      border: 1px solid var(--warning);
+      border-radius: 6px;
+      padding: 0.25rem 0.7rem;
+      font-size: 0.72rem;
+      font-weight: 600;
+      color: var(--warning);
+      display: none;
+      z-index: 8;
+    }
+
+    .no-face-badge.visible { display: block; }
+
+    /* ============================================================
+       SCROLLBAR
+    ============================================================ */
+    ::-webkit-scrollbar { width: 6px; }
+    ::-webkit-scrollbar-track { background: transparent; }
+    ::-webkit-scrollbar-thumb { background: var(--border); border-radius: 999px; }
+  </style>
+</head>
+<body>
+
+  <!-- ============================================================
+       HEADER
+  ============================================================ -->
+  <header class="app-header">
+    <div class="brand">
+      <div class="brand-icon">🛡️</div>
+      <div class="brand-text">
+        <h1>GuardDrive <span style="color:var(--primary);font-size:0.8em">AI</span></h1>
+        <p>Real-Time Drowsy Driving Detection</p>
+      </div>
+    </div>
+    <div class="header-status" id="header-status">
+      <div class="dot"></div>
+      <span id="header-status-text">Standby</span>
+    </div>
+  </header>
+
+  <!-- ============================================================
+       MAIN GRID
+  ============================================================ -->
+  <main class="main">
+
+    <!-- ── CAMERA CARD ─────────────────────────────────────── -->
+    <div class="card camera-card" id="camera-card">
+      <div class="cam-header">
+        <div class="card-title" style="margin-bottom:0">
+          <span class="icon">📷</span> Live Camera Feed
+        </div>
+        <span class="fps-badge" id="fps">FPS: —</span>
+      </div>
+
+      <div class="video-wrap">
+        <video id="webcam" autoplay playsinline muted></video>
+        <canvas id="overlay"></canvas>
+
+        <!-- Loading overlay -->
+        <div class="loading-overlay" id="loading-overlay">
+          <div class="spinner"></div>
+          <p id="loading-text">Loading AI Model…</p>
+        </div>
+
+        <!-- Idle placeholder -->
+        <div class="cam-placeholder" id="cam-placeholder">
+          <div class="big-icon">🎥</div>
+          <h3>Start Detection</h3>
+          <p>Click <strong>Start Tracking</strong> to enable your webcam and begin real-time drowsiness monitoring.</p>
+        </div>
+
+        <!-- Alert banner -->
+        <div class="alert-banner" id="alert-banner">⚠ DROWSY ALERT</div>
+
+        <!-- No face badge -->
+        <div class="no-face-badge" id="no-face-badge">👤 No Face Detected</div>
+      </div>
+
+      <div class="cam-controls">
+        <button class="btn btn-primary" id="btn-start" style="flex:1">▶ Start Tracking</button>
+        <button class="btn btn-ghost" id="btn-mesh" disabled>Mesh: On</button>
+      </div>
+    </div>
+
+    <!-- ── STATUS CARD ─────────────────────────────────────── -->
+    <div class="card status-card" id="status-card">
+      <div class="card-title">
+        <span class="icon">🔵</span> System Status
+      </div>
+      <div class="status-display">
+        <div class="status-orb" id="status-orb">😴</div>
+        <div class="status-text">
+          <div class="label">DETECTION STATE</div>
+          <div class="value" id="status-value">Standby</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ── TELEMETRY CARD ───────────────────────────────────── -->
+    <div class="card">
+      <div class="card-title">
+        <span class="icon">📊</span> Telemetry
+      </div>
+      <div class="telemetry-grid">
+        <!-- EAR Gauge -->
+        <div class="gauge-wrap">
+          <svg class="gauge-svg" viewBox="0 0 100 100">
+            <circle class="gauge-track" cx="50" cy="50" r="40"/>
+            <circle class="gauge-fill" id="gauge-fill" cx="50" cy="50" r="40"/>
+          </svg>
+          <div class="gauge-center">
+            <span class="gauge-val" id="ear-val">—</span>
+            <span class="gauge-lbl">EAR</span>
+          </div>
+        </div>
+        <!-- Timeline chart -->
+        <div class="chart-wrap">
+          <span class="chart-lbl">EAR Timeline (60 frames)</span>
+          <canvas id="ear-chart"></canvas>
+        </div>
+      </div>
+    </div>
+
+    <!-- ── SETTINGS CARD ───────────────────────────────────── -->
+    <div class="card">
+      <div class="card-title">
+        <span class="icon">⚙️</span> Configuration
+      </div>
+      <div class="settings-list">
+
+        <div class="setting">
+          <div class="setting-row">
+            <label for="sl-ear">EAR Threshold</label>
+            <span class="val-badge" id="lbl-ear">0.23</span>
+          </div>
+          <input type="range" id="sl-ear" min="0.15" max="0.32" step="0.01" value="0.23">
+          <p>Eyes below this ratio trigger the alarm</p>
+        </div>
+
+        <div class="setting">
+          <div class="setting-row">
+            <label for="sl-delay">Trigger Delay</label>
+            <span class="val-badge" id="lbl-delay">1.5s</span>
+          </div>
+          <input type="range" id="sl-delay" min="0.5" max="4.0" step="0.1" value="1.5">
+          <p>How long eyes must stay closed before alarm fires</p>
+        </div>
+
+        <hr class="divider">
+
+        <div class="setting">
+          <div class="setting-row">
+            <label for="sel-tone">Alarm Sound</label>
+          </div>
+          <select id="sel-tone">
+            <option value="siren">🚨 Siren (High Warning)</option>
+            <option value="beep">🔔 Pulsed Beep</option>
+            <option value="radar">📡 Radar Sweep</option>
+          </select>
+        </div>
+
+        <div class="setting">
+          <div class="setting-row">
+            <label for="sl-vol">Volume</label>
+            <span class="val-badge" id="lbl-vol">80%</span>
+          </div>
+          <input type="range" id="sl-vol" min="0" max="100" value="80">
+        </div>
+
+        <button class="btn btn-outline" id="btn-test" style="width:100%">🔊 Test Alarm Sound</button>
+      </div>
+    </div>
+
+  </main>
+
+  <footer>
+    GuardDrive AI &copy; 2026 &mdash; Powered by MediaPipe &amp; Web Audio API &nbsp;|&nbsp; All processing is local &amp; private.
+  </footer>
+
+  <!-- ES Module: MediaPipe Tasks Vision -->
+  <script type="module">
+  import { FaceLandmarker, FilesetResolver } from 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.8/+esm';
+
+  (async () => {
+
+    // ── DOM refs ──────────────────────────────────────────────
+    const video        = document.getElementById('webcam');
+    const overlay      = document.getElementById('overlay');
+    const ctx          = overlay.getContext('2d');
+    const btnStart     = document.getElementById('btn-start');
+    const btnMesh      = document.getElementById('btn-mesh');
+    const camPlaceholder = document.getElementById('cam-placeholder');
+    const loadingOverlay = document.getElementById('loading-overlay');
+    const loadingText  = document.getElementById('loading-text');
+    const alertBanner  = document.getElementById('alert-banner');
+    const noFaceBadge  = document.getElementById('no-face-badge');
+    const fpsEl        = document.getElementById('fps');
+    const earValEl     = document.getElementById('ear-val');
+    const gaugeFill    = document.getElementById('gauge-fill');
+    const statusOrb    = document.getElementById('status-orb');
+    const statusValue  = document.getElementById('status-value');
+    const statusCard   = document.getElementById('status-card');
+    const cameraCard   = document.getElementById('camera-card');
+    const headerStatus = document.getElementById('header-status');
+    const headerStatusText = document.getElementById('header-status-text');
+    const chartCanvas  = document.getElementById('ear-chart');
+    const chartCtx     = chartCanvas.getContext('2d');
+
+    // ── Settings ──────────────────────────────────────────────
+    const slEar   = document.getElementById('sl-ear');
+    const lblEar  = document.getElementById('lbl-ear');
+    const slDelay = document.getElementById('sl-delay');
+    const lblDelay= document.getElementById('lbl-delay');
+    const selTone = document.getElementById('sel-tone');
+    const slVol   = document.getElementById('sl-vol');
+    const lblVol  = document.getElementById('lbl-vol');
+    const btnTest = document.getElementById('btn-test');
+
+    let earThreshold = 0.23;
+    let triggerDelay = 1.5;
+    let alarmVolume  = 0.8;
+    let alarmTone    = 'siren';
+    let showMesh     = true;
+
+    slEar.addEventListener('input', e => {
+      earThreshold = parseFloat(e.target.value);
+      lblEar.textContent = earThreshold.toFixed(2);
+    });
+    slDelay.addEventListener('input', e => {
+      triggerDelay = parseFloat(e.target.value);
+      lblDelay.textContent = triggerDelay.toFixed(1) + 's';
+    });
+    selTone.addEventListener('change', e => alarmTone = e.target.value);
+    slVol.addEventListener('input', e => {
+      alarmVolume = parseInt(e.target.value) / 100;
+      lblVol.textContent = e.target.value + '%';
+    });
+    btnMesh.addEventListener('click', () => {
+      showMesh = !showMesh;
+      btnMesh.textContent = 'Mesh: ' + (showMesh ? 'On' : 'Off');
+    });
+
+    // ── Audio ──────────────────────────────────────────────────
+    let audioCtx = null;
+    let alarmTimer = null;
+
+    function ensureAudio() {
+      if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+      if (audioCtx.state === 'suspended') audioCtx.resume();
+    }
+
+    function playTone() {
+      ensureAudio();
+      const gain = audioCtx.createGain();
+      gain.gain.setValueAtTime(alarmVolume, audioCtx.currentTime);
+      gain.connect(audioCtx.destination);
+
+      if (alarmTone === 'beep') {
+        const o = audioCtx.createOscillator();
+        o.type = 'square';
+        o.frequency.setValueAtTime(1400, audioCtx.currentTime);
+        o.connect(gain);
+        o.start(); o.stop(audioCtx.currentTime + 0.32);
+      } else if (alarmTone === 'siren') {
+        const o = audioCtx.createOscillator();
+        o.type = 'sawtooth';
+        o.frequency.setValueAtTime(580, audioCtx.currentTime);
+        o.frequency.exponentialRampToValueAtTime(1180, audioCtx.currentTime + 0.42);
+        o.frequency.exponentialRampToValueAtTime(580, audioCtx.currentTime + 0.84);
+        o.connect(gain);
+        o.start(); o.stop(audioCtx.currentTime + 0.84);
+      } else {
+        const o1 = audioCtx.createOscillator();
+        const o2 = audioCtx.createOscillator();
+        o1.type = 'sine'; o1.frequency.setValueAtTime(880, audioCtx.currentTime);
+        o2.type = 'triangle'; o2.frequency.setValueAtTime(440, audioCtx.currentTime);
+        o1.connect(gain); o2.connect(gain);
+        gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + 0.5);
+        o1.start(); o2.start();
+        o1.stop(audioCtx.currentTime + 0.5); o2.stop(audioCtx.currentTime + 0.5);
+      }
+    }
+
+    function startAlarm() {
+      if (alarmTimer) return;
+      playTone();
+      alarmTimer = setInterval(playTone, alarmTone === 'siren' ? 900 : 520);
+    }
+
+    function stopAlarm() {
+      clearInterval(alarmTimer);
+      alarmTimer = null;
+    }
+
+    btnTest.addEventListener('click', () => {
+      ensureAudio();
+      btnTest.textContent = '🔊 Playing…';
+      btnTest.disabled = true;
+      playTone();
+      setTimeout(() => {
+        btnTest.textContent = '🔊 Test Alarm Sound';
+        btnTest.disabled = false;
+      }, 2000);
+    });
+
+    // ── Face Landmark init ─────────────────────────────────────
+    loadingOverlay.classList.add('visible');
+    loadingText.textContent = 'Loading AI Model…';
+
+    let faceLandmarker = null;
+
+    try {
+      // Try to use vision bundle
+      let FaceLandmarkerClass, FilesetResolverClass;
+
+      if (typeof FaceLandmarker !== 'undefined') {
+        FaceLandmarkerClass = FaceLandmarker;
+        FilesetResolverClass = FilesetResolver;
+      } else if (window.mediapipe) {
+        FaceLandmarkerClass = window.mediapipe.FaceLandmarker;
+        FilesetResolverClass = window.mediapipe.FilesetResolver;
+      } else {
+        throw new Error('MediaPipe not found');
+      }
+
+      const vision = await FilesetResolverClass.forVisionTasks(
+        'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.8/wasm'
+      );
+
+      faceLandmarker = await FaceLandmarkerClass.createFromOptions(vision, {
+        baseOptions: {
+          modelAssetPath: 'https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task',
+          delegate: 'GPU'
+        },
+        outputFaceBlendshapes: false,
+        runningMode: 'VIDEO',
+        numFaces: 1
+      });
+
+      loadingOverlay.classList.remove('visible');
+      setStatus('ready');
+      btnStart.disabled = false;
+      console.log('Face Landmarker ready.');
+    } catch (err) {
+      console.error('Failed to load model:', err);
+      loadingText.textContent = '❌ Failed to load AI model. Please refresh.';
+    }
+
+    // ── State ──────────────────────────────────────────────────
+    let running = false;
+    let lastTime = -1;
+    let closedStart = null;
+    let isAlarming = false;
+    let earHistory = new Array(60).fill(0);
+    let fpsCount = 0, fpsLast = performance.now(), currentFps = 0;
+
+    const LEFT_EYE  = [362, 385, 387, 263, 373, 380];
+    const RIGHT_EYE = [33,  160, 158, 133, 153, 144];
+
+    function pt(lm, idx, w, h) {
+      return { x: lm[idx].x * w, y: lm[idx].y * h };
+    }
+    function dist(a, b) {
+      return Math.sqrt((a.x-b.x)**2 + (a.y-b.y)**2);
+    }
+    function ear(lm, eye, w, h) {
+      const [p1,p2,p3,p4,p5,p6] = eye.map(i => pt(lm, i, w, h));
+      const v1 = dist(p2, p6), v2 = dist(p3, p5), hz = dist(p1, p4);
+      return hz === 0 ? 0 : (v1 + v2) / (2 * hz);
+    }
+
+    // ── Status helpers ─────────────────────────────────────────
+    function setStatus(state, text) {
+      statusOrb.className = 'status-orb';
+      statusValue.className = 'value';
+      cameraCard.classList.remove('drowsy-state');
+      alertBanner.classList.remove('visible');
+      headerStatus.className = 'header-status';
+
+      if (state === 'ready') {
+        statusOrb.textContent = '😴'; statusValue.textContent = 'Standby';
+        headerStatusText.textContent = 'Standby';
+      } else if (state === 'monitoring') {
+        statusOrb.className = 'status-orb monitoring';
+        statusOrb.textContent = '👁️';
+        statusValue.className = 'value ok';
+        statusValue.textContent = text || 'Awake & Alert';
+        headerStatus.className = 'header-status monitoring';
+        headerStatusText.textContent = 'Monitoring';
+      } else if (state === 'warning') {
+        statusOrb.textContent = '😪';
+        statusValue.className = 'value warn';
+        statusValue.textContent = text || 'Eyes Closing…';
+        headerStatus.className = 'header-status monitoring';
+        headerStatusText.textContent = 'Warning';
+      } else if (state === 'drowsy') {
+        statusOrb.className = 'status-orb drowsy';
+        statusOrb.textContent = '🚨';
+        statusValue.className = 'value alert';
+        statusValue.textContent = 'DROWSY ALERT!';
+        alertBanner.classList.add('visible');
+        cameraCard.classList.add('drowsy-state');
+        headerStatus.className = 'header-status drowsy';
+        headerStatusText.textContent = 'DROWSY!';
+      } else if (state === 'no-face') {
+        statusOrb.textContent = '👤';
+        statusValue.className = 'value';
+        statusValue.textContent = 'No Face';
+        headerStatus.className = 'header-status monitoring';
+        headerStatusText.textContent = 'No Face';
+      }
+    }
+
+    // ── Gauge ──────────────────────────────────────────────────
+    function updateGauge(val) {
+      const pct = Math.min(Math.max(val / 0.4, 0), 1);
+      gaugeFill.style.strokeDashoffset = 251.2 - pct * 251.2;
+      gaugeFill.style.stroke = val === 0 ? 'var(--primary)'
+        : val < earThreshold ? 'var(--danger)' : 'var(--success)';
+    }
+
+    // ── EAR Chart ─────────────────────────────────────────────
+    function drawChart() {
+      const w = chartCanvas.width = chartCanvas.clientWidth;
+      const h = chartCanvas.height = chartCanvas.clientHeight;
+      chartCtx.clearRect(0, 0, w, h);
+
+      // Threshold line
+      const ty = h - (earThreshold / 0.4) * h;
+      chartCtx.setLineDash([4, 5]);
+      chartCtx.strokeStyle = 'rgba(239,68,68,0.55)';
+      chartCtx.lineWidth = 1;
+      chartCtx.beginPath();
+      chartCtx.moveTo(0, ty); chartCtx.lineTo(w, ty);
+      chartCtx.stroke();
+      chartCtx.setLineDash([]);
+
+      // EAR line
+      chartCtx.strokeStyle = 'hsl(265,85%,65%)';
+      chartCtx.lineWidth = 2;
+      chartCtx.beginPath();
+      const step = w / (earHistory.length - 1);
+      earHistory.forEach((v, i) => {
+        const x = i * step;
+        const y = h - Math.min(v, 0.4) / 0.4 * h;
+        i === 0 ? chartCtx.moveTo(x, y) : chartCtx.lineTo(x, y);
+      });
+      chartCtx.stroke();
+
+      // Fill
+      chartCtx.fillStyle = 'rgba(139,92,246,0.12)';
+      chartCtx.lineTo(w, h); chartCtx.lineTo(0, h);
+      chartCtx.closePath(); chartCtx.fill();
+    }
+
+    // ── Face Mesh ──────────────────────────────────────────────
+    function drawMesh(lm) {
+      const w = overlay.width, h = overlay.height;
+      function contour(indices, color, close = false) {
+        ctx.strokeStyle = color; ctx.lineWidth = 1.4; ctx.beginPath();
+        indices.forEach((idx, i) => {
+          const x = lm[idx].x * w, y = lm[idx].y * h;
+          i === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y);
+        });
+        if (close) ctx.closePath();
+        ctx.stroke();
+      }
+      contour(LEFT_EYE,  'rgba(99,179,237,0.9)', true);
+      contour(RIGHT_EYE, 'rgba(99,179,237,0.9)', true);
+      contour([61,146,91,181,84,17,314,405,321,375,291], 'rgba(236,72,153,0.5)', true);
+      contour([70,63,105,66,107], 'rgba(168,85,247,0.6)');
+      contour([300,293,334,296,336], 'rgba(168,85,247,0.6)');
+      contour([10,338,297,332,284,251,389,356,454,323,361,288,397,365,379,378,400,377,152,148,176,149,150,136,172,58,132,93,234,127,162,21,54,103,67,109],
+        'rgba(168,85,247,0.28)', true);
+    }
+
+    // ── Resize canvas ──────────────────────────────────────────
+    function syncCanvas() {
+      overlay.width  = video.clientWidth;
+      overlay.height = video.clientHeight;
+    }
+    window.addEventListener('resize', syncCanvas);
+
+    // ── Main prediction loop ───────────────────────────────────
+    async function loop() {
+      if (!running) return;
+      syncCanvas();
+
+      if (video.currentTime !== lastTime) {
+        lastTime = video.currentTime;
+        const now = performance.now();
+        const det = faceLandmarker.detectForVideo(video, now);
+        ctx.clearRect(0, 0, overlay.width, overlay.height);
+
+        // FPS
+        fpsCount++;
+        if (now - fpsLast >= 1000) {
+          currentFps = Math.round(fpsCount * 1000 / (now - fpsLast));
+          fpsEl.textContent = 'FPS: ' + currentFps;
+          fpsCount = 0; fpsLast = now;
+        }
+
+        if (det.faceLandmarks && det.faceLandmarks.length > 0) {
+          const lm = det.faceLandmarks[0];
+          noFaceBadge.classList.remove('visible');
+
+          if (showMesh) drawMesh(lm);
+
+          const vw = video.videoWidth, vh = video.videoHeight;
+          const avgEar = (ear(lm, LEFT_EYE, vw, vh) + ear(lm, RIGHT_EYE, vw, vh)) / 2;
+
+          earValEl.textContent = avgEar.toFixed(2);
+          updateGauge(avgEar);
+          earHistory.push(avgEar); earHistory.shift();
+
+          if (avgEar < earThreshold) {
+            if (!closedStart) closedStart = now;
+            const elapsed = (now - closedStart) / 1000;
+            if (elapsed >= triggerDelay) {
+              if (!isAlarming) { isAlarming = true; startAlarm(); }
+              setStatus('drowsy');
+            } else {
+              if (!isAlarming) setStatus('warning', `Eyes Closed (${elapsed.toFixed(1)}s)`);
+            }
+          } else {
+            closedStart = null;
+            if (isAlarming) { isAlarming = false; stopAlarm(); }
+            setStatus('monitoring', 'Awake & Alert');
+          }
+        } else {
+          noFaceBadge.classList.add('visible');
+          earHistory.push(0); earHistory.shift();
+          earValEl.textContent = '—';
+          if (!isAlarming) setStatus('no-face');
+        }
+      }
+
+      drawChart();
+      requestAnimationFrame(loop);
+    }
+
+    // ── Start / Stop ───────────────────────────────────────────
+    btnStart.addEventListener('click', async () => {
+      if (running) {
+        // STOP
+        running = false;
+        stopAlarm();
+        if (video.srcObject) {
+          video.srcObject.getTracks().forEach(t => t.stop());
+          video.srcObject = null;
+        }
+        btnStart.textContent = '▶ Start Tracking';
+        btnStart.className = 'btn btn-primary';
+        btnMesh.disabled = true;
+        camPlaceholder.style.display = '';
+        noFaceBadge.classList.remove('visible');
+        alertBanner.classList.remove('visible');
+        cameraCard.classList.remove('drowsy-state');
+        ctx.clearRect(0, 0, overlay.width, overlay.height);
+        earValEl.textContent = '—';
+        fpsEl.textContent = 'FPS: —';
+        earHistory.fill(0);
+        isAlarming = false; closedStart = null;
+        setStatus('ready');
+      } else {
+        // START
+        if (!faceLandmarker) {
+          alert('AI model is still loading. Please wait.');
+          return;
+        }
+        ensureAudio();
+        try {
+          const stream = await navigator.mediaDevices.getUserMedia({ video: { width: 640, height: 480 } });
+          video.srcObject = stream;
+          video.addEventListener('loadeddata', () => {
+            running = true;
+            lastTime = -1;
+            camPlaceholder.style.display = 'none';
+            btnStart.textContent = '⏹ Stop Tracking';
+            btnStart.className = 'btn btn-danger';
+            btnMesh.disabled = false;
+            isAlarming = false; closedStart = null;
+            earHistory.fill(0);
+            setStatus('monitoring');
+            requestAnimationFrame(loop);
+          }, { once: true });
+        } catch (err) {
+          console.error(err);
+          alert('Could not access webcam.\n\n' + err.message);
+        }
+      }
+    });
+
+  })();
+  </script>
+
+</body>
+</html>
